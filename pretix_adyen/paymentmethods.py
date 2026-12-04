@@ -544,7 +544,11 @@ payment_methods = [
         'method': 'wechatpayQR',
         'public_name': _('WeChat Pay'),
         'verbose_name': _('WeChat Pay QR'),
-    },
+    }, {
+        'method': 'wero',
+        'public_name': _('WERO'),
+        'verbose_name': _('WERO'),
+    }
     # {
     #     'method': 'zip',
     #     'public_name': _('Zip'),
