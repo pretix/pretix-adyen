@@ -247,7 +247,7 @@ class AdyenMethod(BasePaymentProvider):
         self.adyen.client.xapikey = self.settings.test_api_key if self.event.testmode else self.settings.prod_api_key
         # API-calls go only to -live in prod - not to -live-au or -live-us like in the frontend.
         self.adyen.client.platform = env if env else 'test' if self.event.testmode else 'live'
-        if not URL_PREFIX_PATTERN.match(self.settings.prod_prefix):
+        if self.adyen.client.platform == 'live' and not URL_PREFIX_PATTERN.match(self.settings.prod_prefix):
             raise ValueError('Invalid prod_prefix setting')
         self.adyen.client.live_endpoint_prefix = self.settings.prod_prefix
 
