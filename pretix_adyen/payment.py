@@ -1,6 +1,4 @@
-from json import JSONDecodeError
 from typing import Any, Dict, Union
-from urllib.parse import urlparse
 
 import Adyen
 import hashlib
@@ -17,6 +15,7 @@ from django.http import HttpRequest
 from django.template.loader import get_template
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
+from json import JSONDecodeError
 from pretix import __version__, settings
 from pretix.base.decimal import round_decimal
 from pretix.base.forms import SecretKeySettingsField
@@ -29,6 +28,7 @@ from pretix.helpers.http import get_client_ip
 from pretix.helpers.urls import build_absolute_uri as build_global_uri
 from pretix.multidomain.urlreverse import build_absolute_uri, eventreverse
 from pretix.presale.views.cart import cart_session
+from urllib.parse import urlparse
 
 from .apps import PluginApp
 
@@ -77,8 +77,8 @@ class AdyenSettingsHolder(BasePaymentProvider):
                  label=_('Test HMAC Key'),
                  required=False,
                  help_text=_('Please refer to the documentation '
-                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">here</a> '
-                             'on how to obtain your HMAC key.')
+                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">'
+                             'here</a> on how to obtain your HMAC key.')
              )),
             ('test_client_key',
              forms.CharField(
@@ -106,8 +106,8 @@ class AdyenSettingsHolder(BasePaymentProvider):
                  label=_('Production HMAC Key'),
                  required=False,
                  help_text=_('Please refer to the documentation '
-                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">here</a> '
-                             'on how to obtain your HMAC key.')
+                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">'
+                             'here</a> on how to obtain your HMAC key.')
              )),
             ('prod_client_key',
              forms.CharField(
@@ -218,11 +218,13 @@ class AdyenMethod(BasePaymentProvider):
             eventname=re.sub('[^a-zA-Z0-9 ]', '', str(self.event.name))
         )[:length]
 
-    @property
-    def api_kwargs(self):
-        kwargs = {
-            'merchantAccount': self.settings.test_merchant_account if self.event.testmode
-            else self.settings.prod_merchant_account,
+    def api_kwargs(self, testmode):
+        return {
+            'merchantAccount': (
+                self.settings.test_merchant_account
+                if testmode
+                else self.settings.prod_merchant_account
+            ),
             'applicationInfo': {
                 'merchantApplication': {
                     'name': 'pretix-adyen',
@@ -236,17 +238,15 @@ class AdyenMethod(BasePaymentProvider):
             }
         }
 
-        return kwargs
-
     @property
     def additional_rqdata(self):
         return {}
 
-    def _init_api(self, env=None):
+    def _init_api(self, testmode, env=None):
         self.adyen = Adyen.Adyen()
-        self.adyen.client.xapikey = self.settings.test_api_key if self.event.testmode else self.settings.prod_api_key
+        self.adyen.client.xapikey = self.settings.test_api_key if testmode else self.settings.prod_api_key
         # API-calls go only to -live in prod - not to -live-au or -live-us like in the frontend.
-        self.adyen.client.platform = env if env else 'test' if self.event.testmode else 'live'
+        self.adyen.client.platform = env if env else 'test' if testmode else 'live'
         if self.adyen.client.platform == 'live' and not URL_PREFIX_PATTERN.match(self.settings.prod_prefix):
             raise ValueError('Invalid prod_prefix setting')
         self.adyen.client.live_endpoint_prefix = self.settings.prod_prefix
@@ -331,7 +331,7 @@ class AdyenMethod(BasePaymentProvider):
         return template.render(ctx)
 
     def execute_refund(self, refund: OrderRefund):
-        self._init_api()
+        self._init_api(testmode=refund.order.testmode)
 
         payment_info = refund.payment.info_data
 
@@ -349,7 +349,7 @@ class AdyenMethod(BasePaymentProvider):
             'shopperStatement': self.statement_descriptor(refund),
             'captureDelayHours': 0,
             **self.additional_rqdata,
-            **self.api_kwargs,
+            **self.api_kwargs(refund.order.testmode),
         }
 
         try:
@@ -367,7 +367,7 @@ class AdyenMethod(BasePaymentProvider):
         })
 
     def execute_payment(self, request: HttpRequest, payment: OrderPayment):
-        self._init_api()
+        self._init_api(testmode=payment.order.testmode)
         try:
             payment_method_data = json.loads(request.session['{}-{}'.format('payment_adyen_paymentMethodData', self.method)])
             base_url = urlparse(build_absolute_uri(request.event, 'presale:event.index'))
@@ -392,7 +392,7 @@ class AdyenMethod(BasePaymentProvider):
                 'shopperInteraction': 'Ecommerce',
                 'shopperIP': get_client_ip(request),
                 **self.additional_rqdata,
-                **self.api_kwargs,
+                **self.api_kwargs(payment.order.testmode),
             }
 
             if self.method == "scheme":
@@ -478,8 +478,8 @@ class AdyenMethod(BasePaymentProvider):
 
         return payment.state
 
-    def _handle_action(self, request: HttpRequest, payment: OrderPayment, statedata=None, payload=None, redirectResult=None, md=None, pares=None):
-        self._init_api()
+    def _handle_action(self, request: HttpRequest, payment: OrderPayment, statedata=None, payload=None, redirect_result=None, md=None, pares=None):
+        self._init_api(testmode=payment.order.testmode)
 
         payment_info = json.loads(payment.info)
 
@@ -493,10 +493,10 @@ class AdyenMethod(BasePaymentProvider):
                         'payload': payload,
                     },
                 })
-            elif redirectResult:
+            elif redirect_result:
                 result = self.adyen.checkout.payments_api.payments_details({
                     'details': {
-                        'redirectResult': redirectResult,
+                        'redirectResult': redirect_result,
                     },
                 })
             elif md and pares:
@@ -585,7 +585,7 @@ class AdyenMethod(BasePaymentProvider):
                 and request.event.settings.payment_adyen_prod_prefix
 
         if global_allowed and local_allowed:
-            self._init_api()
+            self._init_api(testmode=request.event.testmode)
 
             def get_invoice_address():
                 if not hasattr(request, '_checkout_flow_invoice_address'):
@@ -608,7 +608,7 @@ class AdyenMethod(BasePaymentProvider):
                 },
                 'channel': 'Web',
                 **self.additional_rqdata,
-                **self.api_kwargs,
+                **self.api_kwargs(request.event.testmode),
             }
 
             ia = get_invoice_address()
@@ -623,7 +623,7 @@ class AdyenMethod(BasePaymentProvider):
     def order_change_allowed(self, order: Order, request=None) -> bool:
         global_allowed = super().order_change_allowed(order, request)
 
-        if order.event.testmode:
+        if order.testmode:
             local_allowed = order.event.settings.payment_adyen_test_merchant_account \
                 and order.event.settings.payment_adyen_test_api_key \
                 and order.event.settings.payment_adyen_test_hmac_key \
@@ -636,7 +636,7 @@ class AdyenMethod(BasePaymentProvider):
                 and order.event.settings.payment_adyen_prod_prefix
 
         if global_allowed and local_allowed:
-            self._init_api()
+            self._init_api(order.testmode)
 
             rqdata = {
                 'amount': {
@@ -645,7 +645,7 @@ class AdyenMethod(BasePaymentProvider):
                 },
                 'channel': 'Web',
                 **self.additional_rqdata,
-                **self.api_kwargs,
+                **self.api_kwargs(order.testmode),
             }
 
             try:

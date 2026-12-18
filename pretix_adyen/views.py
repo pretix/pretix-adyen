@@ -1,7 +1,7 @@
+import binascii
 import hashlib
 import json
 import logging
-
 from Adyen.util import is_valid_hmac_notification
 from django.contrib import messages
 from django.http import Http404, HttpResponse
@@ -18,6 +18,24 @@ from pretix.base.models import Order, OrderPayment, OrderRefund
 from pretix.multidomain.urlreverse import eventreverse
 
 logger = logging.getLogger(__name__)
+
+
+def is_valid_notification(event_json, notification_item, order):
+    # Check that live matches order
+    notification_testmode = event_json['live'] != 'true'
+    order_testmode = order.testmode
+    if notification_testmode != order_testmode:
+        return False
+    # Check HMAC
+    if notification_testmode:
+        hmac = order.event.settings.payment_adyen_test_hmac_key
+    else:
+        hmac = order.event.settings.payment_adyen_prod_hmac_key
+
+    if not binascii.a2b_hex(hmac):
+        return False
+
+    return is_valid_hmac_notification(notification_item, hmac)
 
 
 @csrf_exempt
@@ -38,18 +56,15 @@ def webhook(request, *args, **kwargs):
                         local_id=reference[3]
                     )
 
-                    if event_json['live'] == 'true':
-                        hmac = refund.order.event.settings.payment_adyen_prod_hmac_key
-                    else:
-                        hmac = refund.order.event.settings.payment_adyen_test_hmac_key
-
-                    if is_valid_hmac_notification(notification_item, hmac):
+                    if is_valid_notification(event_json, notification_item, refund.order):
                         refund.order.log_action('pretix_adyen.adyen.event', data=notification_item)
                         refund.info = json.dumps(notification_item)
                         refund.save(update_fields=['info'])
 
-                        if notification_item['eventCode'] in ["REFUND", "REFUND_WITH_DATA"] and notification_item[
-                            'success'] == 'true':  # Yes, seriously...
+                        if (
+                            notification_item['eventCode'] in ["REFUND", "REFUND_WITH_DATA"]
+                            and notification_item['success'] == 'true'  # Yes, seriously...
+                        ):
                             refund.done()
                         else:
                             refund.state = OrderRefund.REFUND_STATE_FAILED
@@ -67,12 +82,7 @@ def webhook(request, *args, **kwargs):
                         local_id=reference[3]
                     )
 
-                    if event_json['live'] == 'true':
-                        hmac = payment.order.event.settings.payment_adyen_prod_hmac_key
-                    else:
-                        hmac = payment.order.event.settings.payment_adyen_test_hmac_key
-
-                    if is_valid_hmac_notification(notification_item, hmac):
+                    if is_valid_notification(event_json, notification_item, payment.order):
                         payment.order.log_action('pretix_adyen.adyen.event', data=notification_item)
                         payment.info = json.dumps(notification_item)
                         payment.save(update_fields=['info'])
@@ -215,7 +225,7 @@ class ReturnView(AdyenOrderView, View):
                     request,
                     self.payment,
                     payload=request.GET.get('payload', None),
-                    redirectResult=request.GET.get('redirectResult', None)
+                    redirect_result=request.GET.get('redirectResult', None)
                 )
             )
 
