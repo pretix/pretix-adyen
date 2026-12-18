@@ -43,7 +43,7 @@ def webhook(request, *args, **kwargs):
                     else:
                         hmac = refund.order.event.settings.payment_adyen_test_hmac_key
 
-                    if is_valid_hmac_notification(notification_item, hmac):
+                    if hmac and is_valid_hmac_notification(notification_item, hmac):
                         refund.order.log_action('pretix_adyen.adyen.event', data=notification_item)
                         refund.info = json.dumps(notification_item)
                         refund.save(update_fields=['info'])
@@ -72,7 +72,7 @@ def webhook(request, *args, **kwargs):
                     else:
                         hmac = payment.order.event.settings.payment_adyen_test_hmac_key
 
-                    if is_valid_hmac_notification(notification_item, hmac):
+                    if hmac and is_valid_hmac_notification(notification_item, hmac):
                         payment.order.log_action('pretix_adyen.adyen.event', data=notification_item)
                         payment.info = json.dumps(notification_item)
                         payment.save(update_fields=['info'])
