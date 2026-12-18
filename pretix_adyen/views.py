@@ -2,7 +2,6 @@ import binascii
 import hashlib
 import json
 import logging
-
 from Adyen.util import is_valid_hmac_notification
 from django.contrib import messages
 from django.http import Http404, HttpResponse
@@ -62,8 +61,10 @@ def webhook(request, *args, **kwargs):
                         refund.info = json.dumps(notification_item)
                         refund.save(update_fields=['info'])
 
-                        if notification_item['eventCode'] in ["REFUND", "REFUND_WITH_DATA"] and notification_item[
-                            'success'] == 'true':  # Yes, seriously...
+                        if (
+                            notification_item['eventCode'] in ["REFUND", "REFUND_WITH_DATA"]
+                            and notification_item['success'] == 'true'  # Yes, seriously...
+                        ):
                             refund.done()
                         else:
                             refund.state = OrderRefund.REFUND_STATE_FAILED
@@ -224,7 +225,7 @@ class ReturnView(AdyenOrderView, View):
                     request,
                     self.payment,
                     payload=request.GET.get('payload', None),
-                    redirectResult=request.GET.get('redirectResult', None)
+                    redirect_result=request.GET.get('redirectResult', None)
                 )
             )
 

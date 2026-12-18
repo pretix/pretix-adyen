@@ -1,6 +1,4 @@
-from json import JSONDecodeError
 from typing import Any, Dict, Union
-from urllib.parse import urlparse
 
 import Adyen
 import hashlib
@@ -17,6 +15,7 @@ from django.http import HttpRequest
 from django.template.loader import get_template
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
+from json import JSONDecodeError
 from pretix import __version__, settings
 from pretix.base.decimal import round_decimal
 from pretix.base.forms import SecretKeySettingsField
@@ -29,6 +28,7 @@ from pretix.helpers.http import get_client_ip
 from pretix.helpers.urls import build_absolute_uri as build_global_uri
 from pretix.multidomain.urlreverse import build_absolute_uri, eventreverse
 from pretix.presale.views.cart import cart_session
+from urllib.parse import urlparse
 
 from .apps import PluginApp
 
@@ -77,8 +77,8 @@ class AdyenSettingsHolder(BasePaymentProvider):
                  label=_('Test HMAC Key'),
                  required=False,
                  help_text=_('Please refer to the documentation '
-                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">here</a> '
-                             'on how to obtain your HMAC key.')
+                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">'
+                             'here</a> on how to obtain your HMAC key.')
              )),
             ('test_client_key',
              forms.CharField(
@@ -106,8 +106,8 @@ class AdyenSettingsHolder(BasePaymentProvider):
                  label=_('Production HMAC Key'),
                  required=False,
                  help_text=_('Please refer to the documentation '
-                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">here</a> '
-                             'on how to obtain your HMAC key.')
+                             '<a href="https://docs.adyen.com/development-resources/webhooks/secure-webhooks/verify-hmac-signatures#enable-hmac-signatures">'
+                             'here</a> on how to obtain your HMAC key.')
              )),
             ('prod_client_key',
              forms.CharField(
@@ -478,7 +478,7 @@ class AdyenMethod(BasePaymentProvider):
 
         return payment.state
 
-    def _handle_action(self, request: HttpRequest, payment: OrderPayment, statedata=None, payload=None, redirectResult=None, md=None, pares=None):
+    def _handle_action(self, request: HttpRequest, payment: OrderPayment, statedata=None, payload=None, redirect_result=None, md=None, pares=None):
         self._init_api(testmode=payment.order.testmode)
 
         payment_info = json.loads(payment.info)
@@ -493,10 +493,10 @@ class AdyenMethod(BasePaymentProvider):
                         'payload': payload,
                     },
                 })
-            elif redirectResult:
+            elif redirect_result:
                 result = self.adyen.checkout.payments_api.payments_details({
                     'details': {
-                        'redirectResult': redirectResult,
+                        'redirectResult': redirect_result,
                     },
                 })
             elif md and pares:
